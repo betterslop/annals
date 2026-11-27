@@ -1,0 +1,8 @@
+/target
+
+# Local scripts for the README demo; only demo.gif is committed
+/demo/
+
+# macOS
+.DS_Store
+*.log

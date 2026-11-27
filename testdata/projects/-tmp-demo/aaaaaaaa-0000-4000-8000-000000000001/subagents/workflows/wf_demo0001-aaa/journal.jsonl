@@ -1,0 +1,4 @@
+{"type":"launched"}
+{"type":"started","key":"v2:k1","agentId":"a3333333333333333","label":"crate: first","phase":"Crate"}
+{"type":"result","key":"v2:k1","agentId":"a3333333333333333","remoteControlDeviceReport":false,"toolsUsed":["Read","Edit","StructuredOutput"],"result":{"files_changed":["Cargo.toml"],"tasks_done":1}}
+{"type":"started","key":"v2:k2","agentId":"a4444444444444444","label":"tools: second","phase":"Tools"}
