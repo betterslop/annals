@@ -17,7 +17,7 @@ mod syntax;
 mod tests;
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -36,6 +36,7 @@ use bs_tui_common::notice::Notice;
 use bs_tui_common::picker::Picker;
 use bs_tui_common::query::{FieldValue, Kind, Record};
 use bs_tui_common::term;
+use bs_tui_common::theme;
 use crossbeam_channel::Sender;
 use ratatui::crossterm::event::{self, Event as Input, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{DefaultTerminal, Frame};
@@ -275,6 +276,9 @@ pub(crate) struct App {
     base: Vec<String>,
     answer: Vec<String>,
     hot: usize,
+    /// The tint of each session in the overview conversation by id, for `draw::session_tint`. A session keeps its tint
+    /// while it stays there
+    tints: BTreeMap<String, usize>,
     page_req: u64,
     paging: bool,
     exhausted: bool,
@@ -333,6 +337,7 @@ impl App {
     fn new(sessions: Vec<Session>, now: SystemTime) -> Self {
         let mut app = App {
             hot: sessions.len(),
+            tints: BTreeMap::new(),
             base: sessions.iter().map(|s| s.id.clone()).collect(),
             sessions,
             rows: Vec::new(),
@@ -381,8 +386,33 @@ impl App {
             copy: clipboard::copy,
             remove: |paths| trash::delete_all(paths).map_err(|e| e.to_string()),
         };
+        app.set_tints();
         app.rebuild();
         app
+    }
+
+    /// Gives a tint to each session with a line in the overview conversation
+    ///
+    /// A session keeps its tint while it has a line there. A new one gets the least used tint, so up to
+    /// `theme::TINTS` sessions get different tints. The screen height is the most lines the conversation can show
+    fn set_tints(&mut self) {
+        let mut shown: Vec<String> = Vec::new();
+        for (_, _, s, ..) in draw::overview_entries(self).into_iter().take(self.size.1 as usize) {
+            if !shown.contains(&s.id) {
+                shown.push(s.id.clone());
+            }
+        }
+        self.tints.retain(|id, _| shown.contains(id));
+        for id in shown {
+            if !self.tints.contains_key(&id) {
+                let mut used = [0usize; theme::TINTS];
+                for n in self.tints.values() {
+                    used[n % theme::TINTS] += 1;
+                }
+                let least = (0..theme::TINTS).min_by_key(|n| used[*n]).unwrap_or(0);
+                self.tints.insert(id, least);
+            }
+        }
     }
 
     /// Takes the new state of every hot session and keeps the selected row
@@ -399,6 +429,7 @@ impl App {
         let cold: Vec<Session> = cold.into_iter().filter(|s| !ids.contains(s.id.as_str())).collect();
         self.sessions = sessions;
         self.sessions.extend(cold);
+        self.set_tints();
         if self.sort != Sort::Start {
             self.sort_hot();
         }
@@ -429,6 +460,7 @@ impl App {
     /// Stores the terminal size
     fn resize(&mut self, w: u16, h: u16) {
         self.size = (w, h);
+        self.set_tints();
         self.fix_offset();
         self.fit_item();
     }

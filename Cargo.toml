@@ -1,6 +1,6 @@
 [package]
 name = "annals"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.94"
 description = "Search, read, and resume your coding agent sessions (Claude Code, Codex, Pi, OpenCode) from one local store, with a TUI and an MCP server."

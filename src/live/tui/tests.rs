@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -2820,4 +2821,34 @@ fn files_pane_below_conversation() {
     let i = pick(&a, "tools: second");
     a.select(i);
     assert!(!render(&a, 150, 40).join("\n").contains("┌ Files"));
+}
+
+/// Each session in the overview conversation gets its own tint. The session title on its row and in the overview
+/// conversation, and the `#N` of its subagents, use it
+#[test]
+fn session_tint_shows_on_row_and_overview() {
+    let mut a = app(160, 40);
+    assert!(!a.tints.is_empty());
+    let distinct: BTreeSet<usize> = a.tints.values().copied().collect();
+    assert_eq!(distinct.len(), a.tints.len().min(bs_tui_common::theme::TINTS));
+    let s = a.sessions.iter().find(|s| a.tints.contains_key(&s.id)).unwrap();
+    let style = super::draw::session_tint(&a, s).unwrap();
+    let title = super::draw::session_title(s)[..10].to_string();
+    let tinted = |a: &App| {
+        let mut t = Terminal::new(TestBackend::new(160, 40)).unwrap();
+        t.draw(|f| super::draw::draw(a, f)).unwrap();
+        let buf = t.backend().buffer().clone();
+        (0..40u16)
+            .filter(|&y| {
+                let row: String = (0..160u16).map(|x| buf[(x, y)].symbol()).collect();
+                row.find(&title).is_some_and(|i| {
+                    let x = row[..i].chars().count() as u16;
+                    buf[(x, y)].fg == style.fg.unwrap()
+                })
+            })
+            .count()
+    };
+    assert!(tinted(&a) >= 1);
+    a.sel = None;
+    assert!(tinted(&a) > 1);
 }

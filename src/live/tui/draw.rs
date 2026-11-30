@@ -12,7 +12,7 @@ use bs_tui_common::highlight;
 use bs_tui_common::icons;
 use bs_tui_common::layout::NARROW_WIDTH;
 use bs_tui_common::menu::Menu;
-use bs_tui_common::theme::{MARKER, palette};
+use bs_tui_common::theme::{self, MARKER, palette};
 use chrono::{DateTime, Local, TimeZone, Utc};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
@@ -40,8 +40,8 @@ const NAME_MIN: usize = 6;
 /// The most characters the name column of the conversation takes
 const NAME_MAX: usize = 10;
 
-/// The most characters the project part of the session column takes in the overview conversation
-const SESSION_MAX: usize = 14;
+/// The most characters the title part of the session column takes in the overview conversation
+const SESSION_MAX: usize = 16;
 
 /// The most characters the result column of the conversation takes
 const RESULT_MAX: usize = 29;
@@ -564,6 +564,17 @@ pub(super) fn short_id(a: &Agent) -> String {
     }
 }
 
+/// The tint of a session from `App::tints` (`theme::tint`): the style of its title and its `#N` tags. None for a
+/// session without one
+pub(super) fn session_tint(app: &App, s: &Session) -> Option<Style> {
+    app.tints.get(&s.id).map(|&n| theme::tint(n))
+}
+
+/// The title of a session, else its id
+pub(super) fn session_title(s: &Session) -> &str {
+    if s.title.is_empty() { &s.id } else { &s.title }
+}
+
 /// Nerd Font glyph of a main agent (U+EAD3)
 pub(super) const MAIN_GLYPH: &str = "\u{ead3}";
 /// Nerd Font glyph of a plain subagent (U+EBBA)
@@ -619,7 +630,7 @@ fn row_spans(app: &App, node: Node) -> Vec<Span<'static>> {
     match node {
         Node::Session(si) => {
             let s = &app.sessions[si];
-            let title = if s.title.is_empty() { &s.id } else { &s.title };
+            let title = session_title(s);
             let mut spans = Vec::new();
             if let Some(m) = &s.main {
                 spans.extend(kind_tag(MAIN_GLYPH));
@@ -628,7 +639,8 @@ fn row_spans(app: &App, node: Node) -> Vec<Span<'static>> {
                 spans.extend([icon(state), Span::raw(" ")]);
                 spans.extend(cache_tag(app, m));
             }
-            spans.extend(marked(app, &fit(&clean(title), TITLE_MAX), pal.accent.bold(), None));
+            let style = session_tint(app, s).unwrap_or(pal.accent).bold();
+            spans.extend(marked(app, &fit(&clean(title), TITLE_MAX), style, None));
             spans.push(Span::styled(format!("  {}", clean(&s.label)), pal.dim));
             if let Some(m) = &s.main {
                 spans.extend(agent_stats(app, m));
@@ -692,7 +704,8 @@ fn row_spans(app: &App, node: Node) -> Vec<Span<'static>> {
             } else {
                 SUB_GLYPH
             });
-            spans.push(Span::styled(format!("{:<4} ", short_id(a)), pal.dim));
+            let tint = session_tint(app, &app.sessions[node.session()]).unwrap_or(pal.dim);
+            spans.push(Span::styled(format!("{:<4} ", short_id(a)), tint));
             spans.extend(agent_spans(app, a));
             spans
         }),
@@ -1062,12 +1075,11 @@ fn overview_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// The live conversation of every session, newest first, as `room` lines
-///
-/// The column after the time holds the project of the session, then `#N` for a subagent.
-/// Returns nothing when no item exists.
-fn overview_conversation(app: &App, width: usize, room: usize) -> Vec<Line<'static>> {
-    type Entry<'a> = (Option<SystemTime>, usize, &'a Session, &'a Agent, &'a Turn, bool);
+/// One turn of the overview conversation: time, order, session, agent, turn, and is the agent a subagent
+type Entry<'a> = (Option<SystemTime>, usize, &'a Session, &'a Agent, &'a Turn, bool);
+
+/// The turns of every session, newest first, for the overview conversation
+pub(super) fn overview_entries(app: &App) -> Vec<Entry<'_>> {
     let mut all: Vec<Entry> = Vec::new();
     for s in &app.sessions {
         for (n, agent) in s.all_agents().enumerate() {
@@ -1082,15 +1094,24 @@ fn overview_conversation(app: &App, width: usize, room: usize) -> Vec<Line<'stat
         }
     }
     all.sort_by_key(|(at, seq, ..)| std::cmp::Reverse((*at, *seq)));
-    let items: Vec<Item> = all
+    all
+}
+
+/// The live conversation of every session, newest first, as `room` lines
+///
+/// The column after the time holds the session title in its `session_tint`, then `#N` for a subagent.
+/// Returns nothing when no item exists.
+fn overview_conversation(app: &App, width: usize, room: usize) -> Vec<Line<'static>> {
+    let items: Vec<Item> = overview_entries(app)
         .into_iter()
         .take(room)
         .map(|(_, _, s, a, turn, sub)| {
-            let mut who = fit(&clean(&s.label), SESSION_MAX);
+            let mut who = fit(&clean(session_title(s)), SESSION_MAX);
             if sub {
                 who = format!("{who} {}", short_id(a));
             }
-            make_item(app, s, a, turn, who)
+            let style = session_tint(app, s).unwrap_or(palette().dim);
+            make_item(app, s, a, turn, Span::styled(who, style))
         })
         .collect();
     if items.is_empty() {
@@ -1665,7 +1686,7 @@ fn result_text(name: &str, result: &str) -> String {
 /// One conversation item cut into its columns: time, agent id, icon, name, argument, result
 struct Item {
     time: String,
-    who: String,
+    who: Span<'static>,
     icon: Option<Span<'static>>,
     name: Span<'static>,
     arg: String,
@@ -1687,7 +1708,7 @@ fn conversation_lines(app: &App, node: Node, width: usize, room: usize) -> Vec<L
         .skip(app.scroll)
         .take(room)
         .map(|ConvItem { agent: a, turn, sub }| {
-            let who = if sub { short_id(a) } else { String::new() };
+            let who = Span::styled(if sub { short_id(a) } else { String::new() }, palette().dim);
             make_item(app, session, a, turn, who)
         })
         .collect();
@@ -1695,7 +1716,7 @@ fn conversation_lines(app: &App, node: Node, width: usize, room: usize) -> Vec<L
 }
 
 /// One conversation item as its columns, with `who` in the column after the time
-fn make_item(app: &App, session: &Session, a: &Agent, turn: &Turn, who: String) -> Item {
+fn make_item(app: &App, session: &Session, a: &Agent, turn: &Turn, who: Span<'static>) -> Item {
     let pal = palette();
     let tz = Local;
     let when = |at: &Option<SystemTime>| at.map(|t| stamp(t, app.now, &tz)).unwrap_or_default();
@@ -1759,7 +1780,7 @@ fn item_lines(app: &App, items: Vec<Item>, width: usize, cursor: Option<Option<u
     let width = width.saturating_sub(usize::from(cursor.is_some()));
     let count = |f: fn(&Item) -> usize| items.iter().map(f).max().unwrap_or(0);
     let time_w = count(|i| cols(&i.time));
-    let who_w = count(|i| cols(&i.who));
+    let who_w = count(|i| cols(&i.who.content));
     let who_room = if who_w > 0 { who_w + 1 } else { 0 };
     let name_w = count(|i| cols(&i.name.content)).clamp(NAME_MIN, NAME_MAX);
     let result_w = count(|i| cols(&i.result.content)).min(RESULT_MAX);
@@ -1773,7 +1794,7 @@ fn item_lines(app: &App, items: Vec<Item>, width: usize, cursor: Option<Option<u
         .map(|(n, i)| {
             let mut spans = vec![Span::styled(format!("{:<time_w$}  ", i.time), pal.dim)];
             if who_room > 0 {
-                spans.push(Span::styled(format!("{:<who_room$}", i.who), pal.dim));
+                spans.push(Span::styled(format!("{:<who_room$}", i.who.content), i.who.style));
             }
             spans.extend([i.icon.unwrap_or_else(|| Span::raw(" ")), Span::raw(" ")]);
             let name = fit(&i.name.content, name_w);

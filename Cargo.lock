@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "annals"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "brush-parser",
@@ -252,7 +252,7 @@ dependencies = [
 [[package]]
 name = "bs-tui-common"
 version = "0.1.0"
-source = "git+https://github.com/betterslop/bs-tui-common#8ef3be7d831ac09562653459e67c889f17e25f09"
+source = "git+https://github.com/betterslop/bs-tui-common#8158875c140acff85d0825b77c4e1391d2caa1a1"
 dependencies = [
  "libc",
  "ratatui",
