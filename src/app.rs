@@ -166,9 +166,10 @@ pub fn run(config: &Config, opts: &LiveOptions) -> Result<AppAction> {
     let paused = Arc::new(AtomicBool::new(false));
     let working = Arc::new(AtomicBool::new(false));
     let warm = Arc::new(AtomicBool::new(false));
-    spawn_input(tx, paused.clone(), working.clone(), warm.clone());
 
+    // `term::init` asks the terminal for its background and reads the answer; start the key reader after it
     let mut terminal = term::init(true);
+    spawn_input(tx, paused.clone(), working.clone(), warm.clone());
     let result = (|| {
         let size = terminal.size()?;
         let mut live = tui::App::setup(
